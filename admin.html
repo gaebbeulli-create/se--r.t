@@ -104,10 +104,7 @@ body{font-family:-apple-system,sans-serif;background:var(--bg);color:var(--text)
 <script>
 const SB_URL='https://ogjrhphhpqpzlzlbugdp.supabase.co';
 const SB_ANON='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9nanJocGhocHFwemx6bGJ1Z2RwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM2Mjc4MzUsImV4cCI6MjA4OTIwMzgzNX0.tdVzi9swRk_sKbNqFvIMg30q5XcgDXRfVJitPNCFRA8';
-const SB_SVC='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9nanJocGhocHFwemx6bGJ1Z2RwIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3MzYyNzgzNSwiZXhwIjoyMDg5MjAzODM1fQ.LW4jQ4f-xs0Ky9Ie3q30LtZlofisj-KP3LYsSokdhIg';
-const ADMIN_PW='admin1234';
 const sb=supabase.createClient(SB_URL,SB_ANON);
-const sba=supabase.createClient(SB_URL,SB_SVC);
 </script>
 
 <!-- Login -->
@@ -115,7 +112,8 @@ const sba=supabase.createClient(SB_URL,SB_SVC);
   <div class="lcard">
     <div class="llogo">🔐 SE글로벌 렌탈</div>
     <div class="lsub">관리자 로그인</div>
-    <input type="password" class="linput" id="lpw" placeholder="비밀번호" onkeydown="if(event.key==='Enter')doLogin()">
+    <input type="email" class="linput" id="lemail" placeholder="이메일" autocomplete="username" onkeydown="if(event.key==='Enter')doLogin()">
+    <input type="password" class="linput" id="lpw" placeholder="비밀번호" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
     <button class="lbtn" onclick="doLogin()">로그인</button>
     <div class="lerr" id="lerr"></div>
   </div>
@@ -404,24 +402,39 @@ const sba=supabase.createClient(SB_URL,SB_SVC);
 let vehicles=[],consults=[],eImgs=[];
 
 // ── Auth ──
-function doLogin(){
-  if(document.getElementById('lpw').value===ADMIN_PW){
-    sessionStorage.setItem('sg_admin','1');
-    document.getElementById('loginPage').style.display='none';
-    document.getElementById('adminLayout').classList.remove('hidden');
-    document.getElementById('ddate').textContent=new Date().toLocaleDateString('ko-KR',{year:'numeric',month:'long',day:'numeric'});
-    loadAll();
-  } else {
-    document.getElementById('lerr').textContent='비밀번호가 올바르지 않습니다';
-  }
-}
-function logout(){sessionStorage.removeItem('sg_admin');location.reload();}
-if(sessionStorage.getItem('sg_admin')){
+function enterAdmin(){
   document.getElementById('loginPage').style.display='none';
   document.getElementById('adminLayout').classList.remove('hidden');
   document.getElementById('ddate').textContent=new Date().toLocaleDateString('ko-KR',{year:'numeric',month:'long',day:'numeric'});
   loadAll();
 }
+// 로그인한 계정이 admins 테이블에 등록돼 있는지 확인 (실제 권한은 DB의 RLS가 막는다)
+async function isAdmin(){
+  const{data,error}=await sb.from('admins').select('user_id').maybeSingle();
+  return !error&&!!data;
+}
+async function doLogin(){
+  const lerr=document.getElementById('lerr');
+  lerr.textContent='';
+  const email=document.getElementById('lemail').value.trim();
+  const password=document.getElementById('lpw').value;
+  if(!email||!password){lerr.textContent='이메일과 비밀번호를 입력해주세요';return;}
+  const{error}=await sb.auth.signInWithPassword({email,password});
+  if(error){lerr.textContent='이메일 또는 비밀번호가 올바르지 않습니다';return;}
+  if(!(await isAdmin())){
+    await sb.auth.signOut();
+    lerr.textContent='관리자 권한이 없는 계정입니다';
+    return;
+  }
+  enterAdmin();
+}
+async function logout(){await sb.auth.signOut();location.reload();}
+(async()=>{
+  const{data:{session}}=await sb.auth.getSession();
+  if(!session)return;
+  if(await isAdmin())enterAdmin();
+  else await sb.auth.signOut();
+})();
 
 // ── Nav ──
 function showPage(id,el){
@@ -450,7 +463,7 @@ async function loadAll(){await Promise.all([loadVehicles(),loadConsults(),loadSi
 // ── Vehicles ──
 async function loadVehicles(){
   try{
-    const {data,error}=await sba.from('vehicles').select('*').order('sort_order',{ascending:true});
+    const {data,error}=await sb.from('vehicles').select('*').order('sort_order',{ascending:true});
     if(error)throw error;
     vehicles=data||[];
     renderVList();
@@ -524,11 +537,11 @@ function hideVForm(){
 function editV(id){showVForm(vehicles.find(v=>v.id===id));}
 async function deleteV(id){
   if(!confirm('정말 삭제하시겠습니까?'))return;
-  const{error}=await sba.from('vehicles').delete().eq('id',id);
+  const{error}=await sb.from('vehicles').delete().eq('id',id);
   if(error){toast('삭제 실패','err');}else{toast('삭제됐습니다','ok');loadVehicles();}
 }
 async function toggleV(id,cur){
-  await sba.from('vehicles').update({is_active:!cur}).eq('id',id);
+  await sb.from('vehicles').update({is_active:!cur}).eq('id',id);
   loadVehicles();
 }
 
@@ -566,10 +579,10 @@ async function saveVehicle(){
   const editingId=document.getElementById('eid').value;
   let error;
   if(editingId){
-    ({error}=await sba.from('vehicles').update(payload).eq('id',editingId));
+    ({error}=await sb.from('vehicles').update(payload).eq('id',editingId));
   }else{
     payload.id=id;
-    ({error}=await sba.from('vehicles').upsert([payload],{onConflict:'id'}));
+    ({error}=await sb.from('vehicles').upsert([payload],{onConflict:'id'}));
   }
   if(error){toast('저장 실패: '+error.message,'err');console.error(error);}
   else{toast('저장됐습니다','ok');hideVForm();loadVehicles();}
@@ -587,9 +600,9 @@ async function handleUploadFiles(fileList){
       // 자동 리사이즈 후 업로드 (최대 1200px, JPEG 변환)
       const blob=await resizeKeepRatio(file,1200);
       const path=`vehicles/${Date.now()}-${Math.random().toString(36).substr(2,6)}.jpg`;
-      const{error}=await sba.storage.from('vehicle-images').upload(path,blob,{contentType:'image/jpeg',upsert:true});
+      const{error}=await sb.storage.from('vehicle-images').upload(path,blob,{contentType:'image/jpeg',upsert:true});
       if(error){toast('업로드 실패: '+error.message,'err');continue;}
-      const{data}=sba.storage.from('vehicle-images').getPublicUrl(path);
+      const{data}=sb.storage.from('vehicle-images').getPublicUrl(path);
       eImgs.push({url:data.publicUrl,path,is_main:eImgs.length===0});
       done++;
       status.textContent=`${done} / ${files.length} 완료...`;
@@ -614,7 +627,7 @@ function renderImgs(){
 function setMain(i){eImgs.forEach((img,j)=>img.is_main=(j===i));renderImgs();}
 async function removeImg(i){
   const img=eImgs[i];
-  if(img.path)await sba.storage.from('vehicle-images').remove([img.path]);
+  if(img.path)await sb.storage.from('vehicle-images').remove([img.path]);
   eImgs.splice(i,1);
   if(eImgs.length&&!eImgs.find(x=>x.is_main))eImgs[0].is_main=true;
   renderImgs();
@@ -623,7 +636,7 @@ async function removeImg(i){
 // ── Consult ──
 async function loadConsults(){
   try{
-    const{data,error}=await sba.from('consult_requests').select('*').order('created_at',{ascending:false});
+    const{data,error}=await sb.from('consult_requests').select('*').order('created_at',{ascending:false});
     if(error)throw error;
     consults=data||[];
     renderConsults();
@@ -662,7 +675,7 @@ function renderRecentC(){
 }
 async function deleteConsult(id){
   if(!confirm('이 상담 내역을 삭제할까요?'))return;
-  const{error}=await sba.from('consult_requests').delete().eq('id',id);
+  const{error}=await sb.from('consult_requests').delete().eq('id',id);
   if(error){toast('삭제 실패: '+error.message,'err');return;}
   consults=consults.filter(c=>c.id!==id);
   renderConsults();
@@ -674,14 +687,14 @@ async function deleteConsult(id){
 }
 
 async function updateStatus(id,status,sel){
-  const{error}=await sba.from('consult_requests').update({status}).eq('id',id);
+  const{error}=await sb.from('consult_requests').update({status}).eq('id',id);
   if(error){toast('변경 실패','err');}else{toast('상태 변경됐습니다','ok');sel.className=`sbadge ${status==='pending'?'sp':status==='contacted'?'sc2':'sd'}`;loadConsults();}
 }
 
 // ── Site ──
 async function loadSite(){
   try{
-    const{data:rows}=await sba.from('site_config').select('*').eq('id',1).limit(1);
+    const{data:rows}=await sb.from('site_config').select('*').eq('id',1).limit(1);
     const s=rows&&rows.length?rows[0]:null;
     if(!s)return;
     document.getElementById('sname').value=s.site_name||'';
@@ -733,7 +746,7 @@ async function saveSite(){
     popup_active:document.getElementById('spopupactive').value==='true',
     updated_at:new Date().toISOString()
   };
-  const{error}=await sba.from('site_config').upsert(payload,{onConflict:'id'});
+  const{error}=await sb.from('site_config').upsert(payload,{onConflict:'id'});
   if(error){toast('저장 실패: '+error.message,'err');console.error(error);}
   else{toast('저장됐습니다','ok');}
 }
@@ -811,9 +824,9 @@ async function uploadHeroImg(input){
   status.textContent='처리 중...';
   const blob=await cropToRatio(file,944,800);
   const path=`hero/hero-${Date.now()}.jpg`;
-  const{error}=await sba.storage.from('vehicle-images').upload(path,blob,{contentType:'image/jpeg',upsert:true});
+  const{error}=await sb.storage.from('vehicle-images').upload(path,blob,{contentType:'image/jpeg',upsert:true});
   if(error){status.textContent='실패: '+error.message;return;}
-  const{data}=sba.storage.from('vehicle-images').getPublicUrl(path);
+  const{data}=sb.storage.from('vehicle-images').getPublicUrl(path);
   document.getElementById('sheroimg').value=data.publicUrl;
   document.getElementById('heroImgPreview').innerHTML=`<img src="${data.publicUrl}" style="width:100%;height:100%;object-fit:cover">`;
   status.textContent='완료 ✓';
@@ -839,9 +852,9 @@ async function uploadPopupImg(input){
   status.textContent='처리 중...';
   const blob=await cropToSquare(file,800);
   const path=`popup/popup-${Date.now()}.jpg`;
-  const{error}=await sba.storage.from('vehicle-images').upload(path,blob,{contentType:'image/jpeg',upsert:true});
+  const{error}=await sb.storage.from('vehicle-images').upload(path,blob,{contentType:'image/jpeg',upsert:true});
   if(error){status.textContent='실패: '+error.message;return;}
-  const{data}=sba.storage.from('vehicle-images').getPublicUrl(path);
+  const{data}=sb.storage.from('vehicle-images').getPublicUrl(path);
   document.getElementById('spopupimg').value=data.publicUrl;
   document.getElementById('popupImgPreview').innerHTML=`<img src="${data.publicUrl}" style="width:100%;height:100%;object-fit:cover">`;
   status.textContent='완료 ✓';
@@ -895,7 +908,7 @@ function renderProducts(){
 
 async function loadProducts(){
   try{
-    const{data,error}=await sba.from('products').select('*').order('sort_order',{ascending:true});
+    const{data,error}=await sb.from('products').select('*').order('sort_order',{ascending:true});
     if(error)throw error;
     allProducts=data||[];
     renderProducts();
@@ -943,9 +956,9 @@ async function uploadProdImgs(input){
   for(const file of files){
     const blob=await cropToRatio(file,1200,900); // 4:3 고정 크롭
     const path=`products/${Date.now()}-${Math.random().toString(36).substr(2,6)}.jpg`;
-    const{error}=await sba.storage.from('vehicle-images').upload(path,blob,{contentType:'image/jpeg',upsert:true});
+    const{error}=await sb.storage.from('vehicle-images').upload(path,blob,{contentType:'image/jpeg',upsert:true});
     if(error)continue;
-    const{data}=sba.storage.from('vehicle-images').getPublicUrl(path);
+    const{data}=sb.storage.from('vehicle-images').getPublicUrl(path);
     prodImgs.push(data.publicUrl);
   }
   renderProdImgs();
@@ -996,15 +1009,15 @@ async function saveProduct(){
   };
   const editId=document.getElementById('prod_edit_id').value;
   let error;
-  if(editId){({error}=await sba.from('products').update(payload).eq('id',editId));}
-  else{({error}=await sba.from('products').insert([payload]));}
+  if(editId){({error}=await sb.from('products').update(payload).eq('id',editId));}
+  else{({error}=await sb.from('products').insert([payload]));}
   if(error){toast('저장 실패: '+error.message,'err');}
   else{toast('저장됐습니다','ok');hideProdForm();loadProducts();}
 }
 
 async function deleteProduct(id){
   if(!confirm('이 상품을 삭제할까요?'))return;
-  const{error}=await sba.from('products').delete().eq('id',id);
+  const{error}=await sb.from('products').delete().eq('id',id);
   if(error){toast('삭제 실패','err');return;}
   toast('삭제됐습니다','ok');loadProducts();
 }
@@ -1014,7 +1027,7 @@ async function loadPartners(){
   const el=document.getElementById('partnerList');
   if(!el)return;
   try{
-    const{data,error}=await sba.from('partners').select('*').order('sort_order',{ascending:true});
+    const{data,error}=await sb.from('partners').select('*').order('sort_order',{ascending:true});
     if(error)throw error;
     if(!data||!data.length){el.innerHTML='<p style="color:var(--sub);font-size:13px;padding:20px 0">등록된 협력업체가 없습니다</p>';return;}
     el.innerHTML=`<table class="tbl" style="width:100%"><thead><tr><th>업체명</th><th>지역</th><th>연락처</th><th>주소</th><th>관리</th></tr></thead><tbody>${data.map(p=>`<tr>
@@ -1061,15 +1074,15 @@ async function savePartner(){
   };
   const editId=document.getElementById('pedit').value;
   let error;
-  if(editId){({error}=await sba.from('partners').update(payload).eq('id',editId));}
-  else{({error}=await sba.from('partners').insert([payload]));}
+  if(editId){({error}=await sb.from('partners').update(payload).eq('id',editId));}
+  else{({error}=await sb.from('partners').insert([payload]));}
   if(error){toast('저장 실패: '+error.message,'err');}
   else{toast('저장됐습니다','ok');hidePartnerForm();loadPartners();}
 }
 
 async function deletePartner(id){
   if(!confirm('이 협력업체를 삭제할까요?'))return;
-  const{error}=await sba.from('partners').delete().eq('id',id);
+  const{error}=await sb.from('partners').delete().eq('id',id);
   if(error){toast('삭제 실패','err');return;}
   toast('삭제됐습니다','ok');loadPartners();
 }
@@ -1078,7 +1091,7 @@ async function loadOptions(){
   const el=document.getElementById('optList');
   if(!el)return;
   try{
-    const{data,error}=await sba.from('options').select('*').order('sort_order',{ascending:true});
+    const{data,error}=await sb.from('options').select('*').order('sort_order',{ascending:true});
     if(error)throw error;
     if(!data||!data.length){el.innerHTML='<p style="color:var(--sub);font-size:13px;padding:20px 0">등록된 옵션이 없습니다</p>';return;}
     el.innerHTML=`<table class="tbl" style="width:100%"><thead><tr><th>이미지</th><th>옵션명</th><th>카테고리</th><th>가격</th><th>정렬</th><th>관리</th></tr></thead><tbody>${data.map(o=>`<tr>
@@ -1127,15 +1140,15 @@ async function saveOption(){
   };
   const editId=document.getElementById('oedit').value;
   let error;
-  if(editId){({error}=await sba.from('options').update(payload).eq('id',editId));}
-  else{({error}=await sba.from('options').insert([payload]));}
+  if(editId){({error}=await sb.from('options').update(payload).eq('id',editId));}
+  else{({error}=await sb.from('options').insert([payload]));}
   if(error){toast('저장 실패: '+error.message,'err');}
   else{toast('저장됐습니다','ok');hideOptForm();loadOptions();}
 }
 
 async function deleteOption(id){
   if(!confirm('이 옵션을 삭제할까요?'))return;
-  const{error}=await sba.from('options').delete().eq('id',id);
+  const{error}=await sb.from('options').delete().eq('id',id);
   if(error){toast('삭제 실패','err');return;}
   toast('삭제됐습니다','ok');
   loadOptions();
@@ -1148,9 +1161,9 @@ async function uploadOptImg(input){
   status.textContent='업로드 중...';
   const blob=await cropToRatio(file,800,600); // 4:3 고정 크롭
   const path=`options/opt-${Date.now()}.jpg`;
-  const{error}=await sba.storage.from('vehicle-images').upload(path,blob,{contentType:'image/jpeg',upsert:true});
+  const{error}=await sb.storage.from('vehicle-images').upload(path,blob,{contentType:'image/jpeg',upsert:true});
   if(error){status.textContent='실패';return;}
-  const{data}=sba.storage.from('vehicle-images').getPublicUrl(path);
+  const{data}=sb.storage.from('vehicle-images').getPublicUrl(path);
   document.getElementById('oimg').value=data.publicUrl;
   document.getElementById('optImgPreview').innerHTML=`<img src="${data.publicUrl}" style="width:100%;height:100%;object-fit:cover">`;
   status.textContent='완료 ✓';
