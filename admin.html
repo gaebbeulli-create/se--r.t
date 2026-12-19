@@ -646,32 +646,36 @@ async function loadConsults(){
     renderRecentC();
   }catch(e){console.error(e);}
 }
+// 고객이 입력한 값을 화면에 넣기 전에 HTML로 해석되지 않게 바꾼다
+function esc(v){
+  return String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
 function renderConsults(){
   const tb=document.getElementById('ctbody');
   if(!consults.length){tb.innerHTML='<tr><td colspan="8" style="text-align:center;padding:40px;color:#94A3B8">상담 내역이 없습니다</td></tr>';return;}
   tb.innerHTML=consults.map(c=>`<tr>
     <td style="font-size:11px;white-space:nowrap">${new Date(c.created_at).toLocaleDateString('ko-KR')}<br>${new Date(c.created_at).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})}</td>
-    <td style="font-weight:700">${c.name}</td>
-    <td><a href="tel:${c.phone}" style="color:var(--teal)">${c.phone}</a></td>
-    <td>${c.region||'-'}</td>
-    <td>${c.vehicle_name||'-'}</td>
+    <td style="font-weight:700">${esc(c.name)}</td>
+    <td><a href="tel:${esc(c.phone)}" style="color:var(--teal)">${esc(c.phone)}</a></td>
+    <td>${esc(c.region||'-')}</td>
+    <td>${esc(c.vehicle_name||'-')}</td>
     <td>${c.consult_type==='rental'?'렌탈':c.consult_type==='lease'?'리스':'렌탈·리스'}</td>
     <td>
-      <select class="sbadge ${c.status==='pending'?'sp':c.status==='contacted'?'sc2':'sd'}" onchange="updateStatus(${c.id},this.value,this)" style="border:none;background:inherit;cursor:pointer;font-size:11px;font-weight:700;padding:3px 8px;border-radius:20px">
+      <select class="sbadge ${c.status==='pending'?'sp':c.status==='contacted'?'sc2':'sd'}" onchange="updateStatus(${Number(c.id)},this.value,this)" style="border:none;background:inherit;cursor:pointer;font-size:11px;font-weight:700;padding:3px 8px;border-radius:20px">
         <option value="pending" ${c.status==='pending'?'selected':''}>미처리</option>
         <option value="contacted" ${c.status==='contacted'?'selected':''}>연락완료</option>
         <option value="done" ${c.status==='done'?'selected':''}>처리완료</option>
       </select>
     </td>
-    <td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--sub);font-size:12px">${c.message||'-'}</td>
-    <td><button class="bdanger" onclick="deleteConsult(${c.id})">🗑️</button></td>
+    <td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--sub);font-size:12px">${esc(c.message||'-')}</td>
+    <td><button class="bdanger" onclick="deleteConsult(${Number(c.id)})">🗑️</button></td>
   </tr>`).join('');
 }
 function renderRecentC(){
   const el=document.getElementById('recentC');
   const r=consults.slice(0,5);
   if(!r.length){el.innerHTML='<p style="text-align:center;color:#94A3B8;padding:24px">상담 내역이 없습니다</p>';return;}
-  el.innerHTML=`<table class="tbl"><thead><tr><th>일시</th><th>이름</th><th>연락처</th><th>차종</th><th>상태</th></tr></thead><tbody>${r.map(c=>`<tr><td style="font-size:11px">${new Date(c.created_at).toLocaleDateString('ko-KR')}</td><td style="font-weight:700">${c.name}</td><td>${c.phone}</td><td>${c.vehicle_name||'-'}</td><td><span class="sbadge ${c.status==='pending'?'sp':c.status==='contacted'?'sc2':'sd'}">${c.status==='pending'?'미처리':c.status==='contacted'?'연락완료':'처리완료'}</span></td></tr>`).join('')}</tbody></table>`;
+  el.innerHTML=`<table class="tbl"><thead><tr><th>일시</th><th>이름</th><th>연락처</th><th>차종</th><th>상태</th></tr></thead><tbody>${r.map(c=>`<tr><td style="font-size:11px">${new Date(c.created_at).toLocaleDateString('ko-KR')}</td><td style="font-weight:700">${esc(c.name)}</td><td>${esc(c.phone)}</td><td>${esc(c.vehicle_name||'-')}</td><td><span class="sbadge ${c.status==='pending'?'sp':c.status==='contacted'?'sc2':'sd'}">${c.status==='pending'?'미처리':c.status==='contacted'?'연락완료':'처리완료'}</span></td></tr>`).join('')}</tbody></table>`;
 }
 async function deleteConsult(id){
   if(!confirm('이 상담 내역을 삭제할까요?'))return;
